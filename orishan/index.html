@@ -45,6 +45,31 @@ function selFeature() {
     if (c && !document.getElementById('selall')) { const a = document.createElement('button'); a.id = 'selall'; a.textContent = '✔️ 全部選ぶ'; a.onclick = () => { (window.__lastV || []).forEach(y => sel.add(y['ID'])); mark(); }; c.appendChild(a); }
     setTimeout(mark, 0);
   };
+  // 2026-11-30 ユーザー指定：自動でできた「（案1）（案2）（案3）…」は1つの案件にまとめて横に並べる。
+  st.textContent += '.grp{grid-column:1/-1;border:2px solid #c9c2dd;border-radius:16px;background:#f6f4fb;padding:10px}'
+    + '.grp .gh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 4px 8px}.grp .gt{font-weight:700;font-size:15px;word-break:break-all}.grp .gn{background:#7c3aed;color:#fff;border-radius:999px;padding:1px 9px;font-size:12px}'
+    + '.grp .gs{margin-left:auto;border:1px solid #d0cbe0;background:#fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;cursor:pointer}'
+    + '.grp .gr{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min(340px,85vw),1fr);gap:12px;overflow-x:auto;padding-bottom:4px}';
+  const AN = /^(.*?)（案(\d+)）$/;
+  const gkey = x => { const m = AN.exec(x['名前'] || ''); return m ? (x['注文'] || '') + '\u0001' + m[1] : ''; };
+  window.__grp = (L, x, card) => {
+    const k = gkey(x);
+    const n = k ? (window.__lastV || items).filter(y => gkey(y) === k).length : 0;
+    if (n < 2) { L.appendChild(card(x)); return; }
+    let g = [...L.querySelectorAll('.grp')].find(e => e.__k === k);
+    if (!g) {
+      g = document.createElement('section'); g.className = 'grp'; g.__k = k;
+      g.innerHTML = '<div class="gh"><span class="gt"></span><span class="gn"></span><button class="gs" type="button">✔️ この案件を全部選ぶ</button></div><div class="gr"></div>';
+      const m = AN.exec(x['名前']);
+      g.querySelector('.gt').textContent = [x['注文'], x['店名'] !== x['注文'] ? x['店名'] : '', m[1]].filter(Boolean).join('　');
+      g.querySelector('.gn').textContent = n + '案';
+      g.querySelector('.gs').onclick = () => { const ids = (window.__lastV || items).filter(y => gkey(y) === k).map(y => y['ID']); const all = ids.every(id => sel.has(id)); ids.forEach(id => all ? sel.delete(id) : sel.add(id)); mark(); };
+      L.appendChild(g);
+    }
+    const row = g.querySelector('.gr'), c = card(x);
+    const no = +AN.exec(x['名前'])[2]; c.dataset.no = no;
+    const after = [...row.children].find(e => +e.dataset.no > no); after ? row.insertBefore(c, after) : row.appendChild(c);
+  };
   bar.querySelector('.all').onclick = () => { (window.__lastV || []).forEach(y => sel.add(y['ID'])); mark(); };
   bar.querySelector('.clr').onclick = () => { sel.clear(); mark(); };
   bar.querySelector('.go').onclick = async () => {
@@ -76,6 +101,7 @@ call('page').then(h => {
   if (h.indexOf('subl.appendChild(del);') >= 0) {
     h = h.replace('subl.appendChild(del);', 'subl.appendChild(del);window.__selBox&&window.__selBox(el,x);')
          .replace("$('count').textContent=v.length+' 件';", "$('count').textContent=v.length+' 件';window.__lastV=v;window.__selBar&&window.__selBar();")
+         .replace('for(;shown<end;shown++)L.appendChild(card(v[shown]));', 'for(;shown<end;shown++)window.__grp?window.__grp(L,v[shown],card):L.appendChild(card(v[shown]));')
          .replace('</body>', '<script>(' + selFeature.toString() + ')()<\/script></body>');
   }
   document.open(); document.write(h); document.close();
