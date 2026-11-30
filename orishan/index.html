@@ -16,6 +16,48 @@ const API = 'https://script.google.com/macros/s/AKfycbyy6oQ99y-JoFguIjmwnKz3wTrK
 const call = (fn, args) => fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'ui', fn, args: args || [] }) })
   .then(r => r.json()).then(j => { if (!j.ok) throw new Error(j.error || 'エラー'); return j.v; });
 window.__orishanCall = call;
+// 一括削除（画面の中で動く。items・render・run などは画面側の変数）
+function selFeature() {
+  const sel = new Set();
+  const st = document.createElement('style');
+  st.textContent = '.card{position:relative}.selck{position:absolute;top:8px;right:8px;z-index:3;width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,.92);border:2px solid #9ca3af;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:18px;line-height:1;box-shadow:0 1px 3px rgba(0,0,0,.2)}'
+    + '.selck.on{background:#2563eb;border-color:#2563eb;color:#fff}.card.picked{outline:3px solid #2563eb;outline-offset:-3px}'
+    + '#selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:50;background:#1d1a24;color:#fff;border-radius:14px;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:calc(100% - 32px)}'
+    + '#selbar button{border:0;border-radius:10px;padding:8px 12px;font:inherit;cursor:pointer;background:#fff;color:#1d1a24}#selbar .go{background:#d92d20;color:#fff;font-weight:700}#selbar[hidden]{display:none}'
+    + '#selall{margin-left:8px;border:1px solid #d0cbe0;background:#fff;border-radius:999px;padding:2px 10px;font:inherit;font-size:12px;cursor:pointer}';
+  document.head.appendChild(st);
+  const bar = document.createElement('div'); bar.id = 'selbar'; bar.hidden = true;
+  bar.innerHTML = '<span class="n"></span><button class="all">表示中を全部選ぶ</button><button class="clr">選択を解除</button><button class="go">🗑 まとめて削除</button>';
+  document.body.appendChild(bar);
+  const mark = () => {
+    document.querySelectorAll('.card[data-sid]').forEach(c => { const on = sel.has(c.dataset.sid); c.classList.toggle('picked', on); const b = c.querySelector('.selck'); if (b) { b.classList.toggle('on', on); b.textContent = on ? '✓' : ''; } });
+    bar.hidden = !sel.size; bar.querySelector('.n').textContent = sel.size + '件 選択中';
+  };
+  window.__selBox = (el, x) => {
+    const id = x['ID']; el.dataset.sid = id;
+    const b = document.createElement('button'); b.className = 'selck'; b.type = 'button'; b.setAttribute('aria-label', '選ぶ');
+    b.onclick = e => { e.stopPropagation(); sel.has(id) ? sel.delete(id) : sel.add(id); mark(); };
+    el.appendChild(b); if (sel.has(id)) { el.classList.add('picked'); b.classList.add('on'); b.textContent = '✓'; }
+  };
+  window.__selBar = () => {
+    const ids = new Set(items.map(y => y['ID'])); [...sel].forEach(id => { if (!ids.has(id)) sel.delete(id); });
+    const c = document.getElementById('count');
+    if (c && !document.getElementById('selall')) { const a = document.createElement('button'); a.id = 'selall'; a.textContent = '✔️ 全部選ぶ'; a.onclick = () => { (window.__lastV || []).forEach(y => sel.add(y['ID'])); mark(); }; c.appendChild(a); }
+    setTimeout(mark, 0);
+  };
+  bar.querySelector('.all').onclick = () => { (window.__lastV || []).forEach(y => sel.add(y['ID'])); mark(); };
+  bar.querySelector('.clr').onclick = () => { sel.clear(); mark(); };
+  bar.querySelector('.go').onclick = async () => {
+    const list = items.filter(y => sel.has(y['ID'])); if (!list.length) return;
+    const names = list.slice(0, 8).map(y => '・' + [y['注文'], y['名前']].filter(Boolean).join(' ')).join('\n') + (list.length > 8 ? '\n…ほか' + (list.length - 8) + '件' : '');
+    if (!await askOk(list.length + '件を削除しますか？\n画像（修正前の版も）ごと消えます。\n\n' + names, list.length + '件を削除する')) return;
+    const go = bar.querySelector('.go'); go.disabled = true; let ok = 0, ng = 0, i = 0;
+    const worker = async () => { while (i < list.length) { const y = list[i++]; try { await run('removeItem', y['ID']); ok++; items = items.filter(z => z['ID'] !== y['ID']); sel.delete(y['ID']); } catch (e) { ng++; } go.textContent = '削除中… ' + (ok + ng) + '/' + list.length; } };
+    await Promise.all([worker(), worker(), worker()]);
+    go.disabled = false; go.textContent = '🗑 まとめて削除';
+    toast(ng ? ok + '件削除しました（' + ng + '件は削除できませんでした）' : ok + '件削除しました'); chips(); render(); mark();
+  };
+}
 call('page').then(h => {
   const RUN = 'const run=(fn,...a)=>new Promise((ok,ng)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn](...a));';
   if (h.indexOf(RUN) < 0) throw new Error('画面の形式が変わりました（run の定義が見つかりません）');
@@ -30,6 +72,12 @@ call('page').then(h => {
     ["{rootMargin:'300px 0px'}", "{rootMargin:'1500px 0px'}"],
   ];
   fix.forEach(([a, b]) => { if (h.indexOf(a) >= 0) h = h.replace(a, b); });
+  // 2026-11-30 ユーザー指定：カードに✔️ボックスを付けて、選んだ案件を一括で削除できるようにする。
+  if (h.indexOf('subl.appendChild(del);') >= 0) {
+    h = h.replace('subl.appendChild(del);', 'subl.appendChild(del);window.__selBox&&window.__selBox(el,x);')
+         .replace("$('count').textContent=v.length+' 件';", "$('count').textContent=v.length+' 件';window.__lastV=v;window.__selBar&&window.__selBar();")
+         .replace('</body>', '<script>(' + selFeature.toString() + ')()<\/script></body>');
+  }
   document.open(); document.write(h); document.close();
 }).catch(e => { document.getElementById('m').textContent = '読み込めませんでした：' + e.message + '（再読み込みしてください）'; });
 </script>
