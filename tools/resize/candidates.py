@@ -47,7 +47,8 @@ elif cmd == 'add':
                 from spec_rules import derive
                 t = it.pop('task'); sp = it.get('spec') or {}
                 base, ch = (sp.get('spec', {}), sp.get('checks', [])) if 'spec' in sp else (sp, it.get('checks', []))
-                base, ch, _ = derive(t.get('name', ''), t.get('field', ''), t.get('notes', ''), base, ch)
+                hint = '|'.join(x for x in [str(it.get('id', '')).split('-')[-1], it.get('name', ''), t.get('hint', '')] if x)  # 2026-12-01：タグの形が複数の依頼は、この案件の段落の形
+                base, ch, _ = derive(t.get('name', ''), t.get('field', ''), t.get('notes', ''), base, ch, hint)
                 it['spec'] = {'spec': base, 'checks': ch}
             im = load_url(it.pop('photo_url')); stem = os.path.splitext(it.pop('photo_name', 'photo'))[0]
             from ready import check

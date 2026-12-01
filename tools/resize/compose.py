@@ -29,7 +29,7 @@ spec, checks = json.loads(a.spec), json.loads(a.checks)
 why = []
 if a.task.strip():
     from spec_rules import derive
-    _t = json.loads(a.task); spec, checks, why = derive(_t.get('name', ''), _t.get('field', ''), _t.get('notes', ''), spec, checks)
+    _t = json.loads(a.task); spec, checks, why = derive(_t.get('name', ''), _t.get('field', ''), _t.get('notes', ''), spec, checks, _t.get('hint', ''))  # hint：添付のasset_id・名前（タグの形が複数の依頼用）
 os.makedirs(a.out, exist_ok=True)
 if not a.back_logo and not a.no_back_logo and not a.back.strip():
     from shop_rules import back_logo as _bl

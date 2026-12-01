@@ -6,7 +6,7 @@
   → {"spec": {...}, "checks": [...], "why": ["リボン：🎀→水色", ...]}
 
 決まり
-- タグ：タスク名に♨️、または名前・仕様・説明に「タグ」。形 ハート→heart／猫・ねこ・🐱→cat／くま・熊・🐻→bear／月・🌙タグ→moon／ボトル型→tagbody／ほか→square。
+- タグ：タスク名に♨️、または名前・仕様・説明に「タグ」。形はタグとして書かれた語だけ見る（ハートタグ・アクリルタグ：ハート→heart／ねこタグ→cat／くまタグ→bear／月タグ→moon／ボトルタグ・ボトル型・アクリルタグ：ボトル→tagbody／ほか→square）。形が複数なら why に⚠️。
 - ネックシール：白→sl_lx_white／黒→sl_lx_black／金→sl_lx_gold／銀→sl_lx_silver／ほか→sl_lx_auto（「ネックシール」の近くの色だけ見る）。
 - リボン：タスク名に🎀、または仕様・説明に「リボン」。色 赤→#b3171c／ピンク→#f4a3c0／黄→#f6d93a／白→#f1f1f1／黒→#222222／ほか・指定なし→orig（水色）。
 - デコ：仕様・説明に「デコ」（「デコ物」は除く）→ checks に decoChira（ボトル全体に散らす）。「ネックデコ」「ネックにデコ」→ decoNeck も。
@@ -36,20 +36,72 @@ def color_after(text, key, table, span=8):
     return None
 
 
-def derive(name='', field='', notes='', spec=None, checks=None):
+# 2026-12-01 ユーザー指定（ハートタグ・ボトルタグのミスが多い）：
+# ・「ボトルタグ」「アクリルタグ：ボトル」「🍾タグ」もボトル型（以前は「ボトル型」だけで、ほかはスクエアになっていた）
+# ・ハートは「ハートタグ」「アクリルタグ：ハート」「キーホルダーハート」など“タグの形”として書かれたときだけ（店名の♡などで誤ってハートにしない）
+# ・「月タグ⇨猫タグへ修正」のような書き換えは後の方
+# ・形が複数（例：ねこタグ35／ハートタグ10）のときは why に⚠️を出す
+TAGJP = {'heart': 'ハート', 'cat': 'ねこ', 'bear': 'くま', 'moon': '月', 'tagbody': 'ボトル型', 'square': 'スクエア'}
+TAGPAT = [
+    ('tagbody', r'ボトル型|ボトルタグ|ボトルの?タグ|🍾タグ|アクリルタグ\s*[：:]\s*ボトル|タグ\s*[：:（(]\s*ボトル'),
+    ('heart', r'ハート型|ハートタグ|ハートの?タグ|アクリルタグ\s*[：:]\s*ハート|タグ\s*[：:（(]\s*ハート|キーホルダー\s*ハート|♡タグ'),
+    ('cat', r'猫タグ|ねこタグ|ネコタグ|猫の?タグ|🐱タグ|キャット|猫型|アクリルタグ\s*[：:]\s*(?:ネコ|猫|ねこ)|タグ\s*[：:（(]\s*(?:ネコ|猫|ねこ)'),
+    ('bear', r'くまタグ|熊タグ|クマタグ|くまの?タグ|🐻タグ|ベア|くま型|アクリルタグ\s*[：:]\s*(?:クマ|くま|熊)|タグ\s*[：:（(]\s*(?:クマ|くま|熊)|タグの形\s*[→：:]\s*(?:クマ|くま|熊)'),
+    ('moon', r'月タグ|月の?タグ|🌙タグ|ムーン|アクリルタグ\s*[：:]\s*月|タグ\s*[：:（(]\s*月'),
+    ('square', r'スクエア|タグ四角|四角タグ|四角の?タグ|アクリルタグ\s*[：:]\s*四角'),
+]
+
+
+def tag_kinds(text):
+    """文章に出てくるタグの形を、出てきた順に（重複なし）。「Aタグ⇨Bタグへ修正」の A は除く"""
+    text = (text or '').replace('たぐ', 'タグ')
+    for w, k in [('ハート', 'ハートタグ'), ('(?:ネコ|猫|ねこ)', '猫タグ'), ('(?:クマ|くま|熊)', 'くまタグ'), ('月', '月タグ'), ('ボトル', 'ボトルタグ'), ('(?:スクエア|四角)', 'スクエア')]:
+        text = re.sub(r'タグの(?:形|種類)\s*[→：:は=＝]\s*' + w, k, text)  # 「タグの形→ハート」
+    for m in re.finditer(r'(\S{1,6}タグ)\s*(?:[⇨→➡]|から)\s*(\S{1,6}タグ)', text):
+        text = text.replace(m.group(1), '', 1)
+    found = []
+    for k, p in TAGPAT:
+        for m in re.finditer(p, text): found.append((m.start(), k))
+    out = []
+    for _, k in sorted(found):
+        if k not in out: out.append(k)
+    return out
+
+
+def block_kinds(notes, hint):
+    """説明を案件ごとの段落（ーーー／■／・／⬇️ 区切り）に分け、hint（'|'区切り：添付のasset_id、名前、#04876-1 など）を含む段落のタグの形"""
+    keys = [k.strip() for k in re.split(r'[|｜]', hint or '') if len(k.strip()) >= 2]
+    if not keys: return tag_kinds(hint or '')
+    blocks = re.split(r'\n(?=\s*(?:ー{5,}|-{5,}|■|・|⬇️))', notes or '')
+    for b in blocks:
+        if any(k in b for k in keys):
+            k = tag_kinds(b)
+            if k: return k
+    # 段落の中に画像リンクだけがあり、形はその前の段落に書かれていることがある
+    for i, b in enumerate(blocks):
+        if any(k in b for k in keys) and i > 0:
+            k = tag_kinds(blocks[i - 1])
+            if k: return k
+    return []
+
+
+def derive(name='', field='', notes='', spec=None, checks=None, hint=''):
     spec = dict(spec or {}); checks = list(checks or []); why = []
     body = (field or '') + '\n' + (notes or '')
     allt = (name or '') + '\n' + body
     # タグ
-    if '♨' in (name or '') or 'タグ' in allt or 'たぐ' in allt:
-        if re.search(r'ハート|♡', allt): k = 'heart'
-        elif re.search(r'猫|ねこ|ネコ|🐱|キャット', allt): k = 'cat'
-        elif re.search(r'くま|熊|クマ|🐻|ベア', allt): k = 'bear'
-        elif re.search(r'月タグ|月の?タグ|🌙タグ|ムーン', allt): k = 'moon'
-        elif re.search(r'ボトル型', allt): k = 'tagbody'
-        else: k = 'square'
-        if spec.get('tag') in (None, '', 'none') or (k != 'square' and spec.get('tag') != k):
-            why.append('タグ：%s' % k); spec['tag'] = k
+    if '♨' in (name or '') or 'タグ' in allt or 'たぐ' in allt or 'キーホルダー' in allt:
+        kinds = tag_kinds(allt)
+        if not kinds: kinds = ['square']
+        pick = kinds[0]
+        if len(kinds) > 1:
+            h = block_kinds(notes, hint)  # その案件（添付のasset_id・名前・#注文-枝番）が書かれた段落のタグの形
+            if h and h[0] in kinds: pick = h[0]; why.append('タグが複数（%s）：この案件の段落から%s' % ('・'.join(TAGJP[x] for x in kinds), TAGJP[pick]))
+            else:
+                if spec.get('tag') in kinds: pick = spec['tag']
+                why.append('⚠️タグが複数（%s）：%sにしたので確認' % ('・'.join(TAGJP[x] for x in kinds), TAGJP[pick]))
+        if spec.get('tag') != pick and not (len(kinds) > 1 and spec.get('tag') in kinds):
+            why.append('タグ：%s' % pick); spec['tag'] = pick
     # ネックシール
     s = color_after(allt, r'ネックシール', SEAL)
     if s and spec.get('seal') != s: spec['seal'] = s; why.append('ネックシール：' + s)
@@ -77,7 +129,7 @@ def derive(name='', field='', notes='', spec=None, checks=None):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--name', default=''); ap.add_argument('--field', default=''); ap.add_argument('--notes', default='')
-    ap.add_argument('--spec', default='{}'); ap.add_argument('--checks', default='[]')
+    ap.add_argument('--hint', default=''); ap.add_argument('--spec', default='{}'); ap.add_argument('--checks', default='[]')
     a = ap.parse_args()
-    sp, ch, why = derive(a.name, a.field, a.notes, json.loads(a.spec or '{}'), json.loads(a.checks or '[]'))
+    sp, ch, why = derive(a.name, a.field, a.notes, json.loads(a.spec or '{}'), json.loads(a.checks or '[]'), a.hint)
     print(json.dumps({'spec': sp, 'checks': ch, 'why': why}, ensure_ascii=False))
