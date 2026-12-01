@@ -95,12 +95,41 @@ function selFeature() {
     const list = items.filter(y => sel.has(y['ID'])); if (!list.length) return;
     const names = list.slice(0, 8).map(y => '・' + [y['注文'], y['名前']].filter(Boolean).join(' ')).join('\n') + (list.length > 8 ? '\n…ほか' + (list.length - 8) + '件' : '');
     if (!await askOk(list.length + '件を削除しますか？\n画像（修正前の版も）ごと消えます。\n\n' + names, list.length + '件を削除する')) return;
-    const go = bar.querySelector('.go'); go.disabled = true; let ok = 0, ng = 0, i = 0;
-    const worker = async () => { while (i < list.length) { const y = list[i++]; try { await run('removeItem', y['ID']); ok++; items = items.filter(z => z['ID'] !== y['ID']); sel.delete(y['ID']); } catch (e) { ng++; } go.textContent = '削除中… ' + (ok + ng) + '/' + list.length; } };
-    await Promise.all([worker(), worker(), worker()]);
-    go.disabled = false; go.textContent = '🗑 まとめて削除';
-    toast(ng ? ok + '件削除しました（' + ng + '件は削除できませんでした）' : ok + '件削除しました'); chips(); render(); mark();
+    window.__delNow(list);
   };
+  // 2026-12-02 ユーザー指定：✔️ボックスの削除が遅すぎる → 押したらすぐ画面から消し、実際の削除（画像ごと）は裏で順に進める。
+  // 途中でページを閉じても、残りはこの端末のブラウザに覚えておき、次に開いたときに続きから消す。
+  let dq = []; try { dq = JSON.parse(localStorage.getItem('orishan_delq') || '[]'); } catch (e) {}
+  if (!Array.isArray(dq)) dq = [];
+  const saveQ = () => { try { localStorage.setItem('orishan_delq', JSON.stringify(dq)); } catch (e) {} };
+  st.textContent += '#delstat{position:fixed;left:12px;bottom:12px;z-index:49;background:rgba(29,26,36,.88);color:#fff;border-radius:999px;padding:5px 12px;font-size:12px}#delstat[hidden]{display:none}';
+  const stat = document.createElement('div'); stat.id = 'delstat'; stat.hidden = true; document.body.appendChild(stat);
+  const show = () => { stat.hidden = !dq.length; stat.textContent = '🗑 裏で削除中… 残り' + dq.length + '件'; };
+  window.__delF = v => { if (!dq.length || !Array.isArray(v)) return v; const s = new Set(dq); return v.filter(y => !s.has(y['ID'])); };
+  const busy = new Set(), tries = {}; let bad = [];
+  const done = async () => {
+    if (!bad.length) return; const f = new Set(bad); bad = [];
+    try { const v = await run('list'); const n = v.filter(y => f.has(y['ID'])).length; items = window.__delF(v); try { LC.set('orishan_items', items); } catch (e) {} chips(); render(); mark(); if (n) toast(n + '件は削除できませんでした（一覧に戻しました）'); } catch (e) {}
+  };
+  const pump = () => {
+    while (busy.size < 3) {
+      const id = dq.find(i => !busy.has(i)); if (id === undefined) break; busy.add(id);
+      run('removeItem', id).then(() => true, () => false).then(okk => {
+        busy.delete(id);
+        if (okk || (tries[id] = (tries[id] || 0) + 1) >= 3) { dq = dq.filter(i => i !== id); saveQ(); if (!okk) bad.push(id); }
+        show(); pump(); if (!dq.length && !busy.size) done();
+      });
+    }
+  };
+  window.__delNow = list => {
+    const ids = list.map(y => y['ID']), s = new Set(ids);
+    items = items.filter(y => !s.has(y['ID']));
+    ids.forEach(id => { sel.delete(id); if (!dq.includes(id)) dq.push(id); }); saveQ();
+    try { LC.set('orishan_items', items); } catch (e) {}
+    toast(ids.length + '件を削除しました'); chips(); render(); mark(); show(); pump();
+  };
+  window.addEventListener('beforeunload', e => { if (dq.length) { e.preventDefault(); e.returnValue = ''; } });
+  if (dq.length) { show(); pump(); }
 }
 call('page').then(h => {
   const RUN = 'const run=(fn,...a)=>new Promise((ok,ng)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ng)[fn](...a));';
@@ -121,7 +150,13 @@ call('page').then(h => {
     h = h.replace('subl.appendChild(del);', 'subl.appendChild(del);window.__selBox&&window.__selBox(el,x);')
          .replace("$('count').textContent=v.length+' 件';", "$('count').textContent=v.length+' 件';window.__lastV=v;window.__selBar&&window.__selBar();")
          .replace('for(;shown<end;shown++)L.appendChild(card(v[shown]));', 'for(;shown<end;shown++)window.__grp?window.__grp(L,v[shown],card):L.appendChild(card(v[shown]));')
-         .replace('</body>', '<script>(' + selFeature.toString() + ')()<\/script></body>');
+         .replace('</body>', '<script>(' + selFeature.toString() + ')()<\/script></body>')
+         // 2026-12-02：削除はすぐ画面から消して裏で進める（1件ずつの「🗑 削除」も同じ）。裏で削除中のものは一覧に出さない。
+         .replace("del.disabled=true;del.textContent='削除中…';", '')
+         .replace("await run('removeItem',x['ID']);items=items.filter(y=>y['ID']!==x['ID']);toast('削除しました');chips();render()", 'window.__delNow([x])')
+         .replace("items=ci;", "items=window.__delF?window.__delF(ci):ci;")
+         .replace("gotList=true;items=v;LC.set('orishan_items',v);", "gotList=true;items=v=window.__delF?window.__delF(v):v;LC.set('orishan_items',v);")
+         .replace("try{items=await run('list')}catch(_){}", "try{items=await run('list');if(window.__delF)items=window.__delF(items)}catch(_){}");
   }
   document.open(); document.write(h); document.close();
 }).catch(e => { document.getElementById('m').textContent = '読み込めませんでした：' + e.message + '（再読み込みしてください）'; });
