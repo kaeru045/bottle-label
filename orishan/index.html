@@ -111,7 +111,21 @@ function selFeature() {
     if (!bad.length) return; const f = new Set(bad); bad = [];
     try { const v = await run('list'); const n = v.filter(y => f.has(y['ID'])).length; items = window.__delF(v); try { LC.set('orishan_items', items); } catch (e) {} chips(); render(); mark(); if (n) toast(n + '件は削除できませんでした（一覧に戻しました）'); } catch (e) {}
   };
+  // 2026-12-02 ユーザー指定「すぐに削除はできない？」：管理サイト側の removeItems（まとめて削除。行を先に消し、画像は並列でゴミ箱へ）で一度に消す。
+  // 管理サイトが古い版（removeItems が無い）・うまくいかないときは、今までどおり1件ずつ（removeItem）。
+  let batchOK = true;
   const pump = () => {
+    if (batchOK) {
+      if (busy.size || !dq.length) return;
+      const part = dq.slice(0, 30); part.forEach(i => busy.add(i));
+      run('removeItems', part).then(() => 'ok', e => /unknown fn/.test(String(e && e.message || e)) ? 'old' : 'ng').then(r => {
+        part.forEach(i => busy.delete(i));
+        if (r === 'ok') { dq = dq.filter(i => !part.includes(i)); saveQ(); }
+        else if (r === 'old' || (tries._b = (tries._b || 0) + 1) >= 2) batchOK = false;
+        show(); pump(); if (!dq.length && !busy.size) done();
+      });
+      return;
+    }
     while (busy.size < 3) {
       const id = dq.find(i => !busy.has(i)); if (id === undefined) break; busy.add(id);
       run('removeItem', id).then(() => true, () => false).then(okk => {
