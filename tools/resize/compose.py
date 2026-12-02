@@ -23,6 +23,8 @@ ap.add_argument('--task', default='', help='Asanaのタスク {"name":..,"field"
 ap.add_argument('--tag-adj', default='', help='タグ内の画像の位置 {"x":左右,"y":上下,"z":大きさ%%}')
 ap.add_argument('--no-fit', action='store_true', help='（互換用・既定で縮めない）')
 ap.add_argument('--fit', action='store_true', help='文字だけを縮めて正面に収める（fitfront.py）。2026-11-22〜既定では使わない：文字の枠が崩れ・汚れが残るため。はみ出しはデザイン全体を縮めて背景を生成拡張で広げる（スキル orishan-front-fit）')
+ap.add_argument('--tag-img', default='', help='タグの中身に使う別データ（キーホルダーのデザインなど）。省略時はデザインと同じフォルダ・--out の tag_src.jpg があればそれ（2026-12-02）')
+ap.add_argument('--no-tag-img', action='store_true', help='tag_src.jpg を使わない')
 ap.add_argument('--html', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'index.html'))
 a = ap.parse_args()
 spec, checks = json.loads(a.spec), json.loads(a.checks)
@@ -126,3 +128,47 @@ async def main():
         await b.close()
 
 asyncio.run(main())
+
+
+# タグの中身を別データ（キーホルダーのデザイン）にする（2026-12-02 ユーザー指定：ゴールド ライト／ひかる）。
+# タグ用データを縦いっぱいに置いたデザインでもう一度合成し、タグの部分（右下の、2つの提出用で違うところ）だけを差し替える。
+def _tag_src():
+    if a.no_tag_img: return ''
+    if a.tag_img: return a.tag_img
+    for d in [os.path.dirname(os.path.abspath(a.design)), os.path.abspath(a.out)]:
+        p = os.path.join(d, 'tag_src.jpg')
+        if os.path.exists(p): return p
+    return ''
+_ts = _tag_src()
+if _ts and spec.get('tag') not in (None, '', 'none'):
+    import cv2, numpy as np, subprocess, tempfile, shutil
+    tmp = tempfile.mkdtemp(prefix='tagsrc_')
+    t = cv2.imread(_ts)
+    k = 1024 / t.shape[0]; t = cv2.resize(t, (max(1, round(t.shape[1] * k)), 1024), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+    if t.shape[1] > 1440: t = t[:, (t.shape[1] - 1440) // 2:(t.shape[1] - 1440) // 2 + 1440]
+    B = np.full((1024, 1440, 3), 255, np.uint8); x0 = (1440 - t.shape[1]) // 2; B[:, x0:x0 + t.shape[1]] = t
+    cv2.imwrite(os.path.join(tmp, 'design.jpg'), B, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    cmd = [sys.executable, os.path.abspath(__file__), os.path.join(tmp, 'design.jpg'), '--spec', json.dumps(spec), '--checks', json.dumps(checks), '--out', tmp, '--no-tag-img', '--no-back-logo', '--html', a.html]
+    if a.tag_adj.strip(): cmd += ['--tag-adj', a.tag_adj]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    ok = False
+    try:
+        A_ = cv2.imread(os.path.join(a.out, 'submission.jpg')); B_ = cv2.imread(os.path.join(tmp, 'submission.jpg'))
+        d = (np.abs(A_.astype(int) - B_.astype(int)).max(2) > 6).astype(np.uint8)
+        H, W = d.shape; d[:int(H * 0.6)] = 0; d[:, :int(W * 0.6)] = 0
+        n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)))
+        if n > 1:
+            i = 1 + int(np.argmax(st[1:, 4])); x, y, w, h = st[i, :4]; pd = 4
+            A_[y - pd:y + h + pd, x - pd:x + w + pd] = B_[y - pd:y + h + pd, x - pd:x + w + pd]
+            cv2.imwrite(os.path.join(a.out, 'submission.jpg'), A_, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            pv = os.path.join(a.out, 'submission_preview.jpg'); ph, pw = cv2.imread(pv).shape[:2]
+            cv2.imwrite(pv, cv2.resize(A_, (pw, ph), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 82])
+            if os.path.exists(os.path.join(tmp, 'tag.png')): shutil.copy(os.path.join(tmp, 'tag.png'), os.path.join(a.out, 'tag.png'))
+            ok = True
+    except Exception as e:
+        print('タグの差し替えに失敗', e, file=sys.stderr)
+    info = json.load(open(os.path.join(a.out, 'compose.json')))
+    info['tagSrc'] = os.path.basename(_ts) if ok else ('失敗 ' + (r.stderr or r.stdout)[-200:])
+    json.dump(info, open(os.path.join(a.out, 'compose.json'), 'w'), ensure_ascii=False)
+    print(json.dumps({'tagSrc': info['tagSrc']}, ensure_ascii=False))
+    shutil.rmtree(tmp, ignore_errors=True)
