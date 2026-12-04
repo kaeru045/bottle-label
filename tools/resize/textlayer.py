@@ -403,7 +403,7 @@ def _contrast(im, t, x0, y0):
     return float(lum(sub[..., :3].astype(np.float32))[core].mean()), float(lum(bg.astype(np.float32))[ring].mean())
 
 
-def apply(design, out_path, text, style, cx=None, cy=None, width=1800, rotate=0, placement='', color1='', color2='', effect=''):
+def apply(design, out_path, text, style, cx=None, cy=None, width=1800, rotate=0, placement='', color1='', color2='', effect='', one_line=False):
     """文字を入れて out_path に書き出す。cx/cy が無ければボトル正面の中央・人物の下（白い範囲の下端）。"""
     style, _, eff = style.partition(':'); effect = '+'.join(x for x in [eff, effect] if x)
     style = {v['jp']: k for k, v in STYLES.items()}.get(style, style)
@@ -417,7 +417,7 @@ def apply(design, out_path, text, style, cx=None, cy=None, width=1800, rotate=0,
     t = draw(text, width)
     # 1行だと低すぎる（文字が小さい）長い文言は2段にする
     ys_, xs_ = np.nonzero(t[:, :, 3] > 40)
-    two = _split2(text)
+    two = None if one_line else _split2(text)  # --one-line：長くても2段にしない（2026-12-05 ユーザー指定「横一列に」）
     if two and (ys_.max() - ys_.min()) < 0.17 * width:
         t2 = draw(two, width); y2, _ = np.nonzero(t2[:, :, 3] > 40)
         if (y2.max() - y2.min()) / 2 > (ys_.max() - ys_.min()): text, t = two, t2
@@ -459,13 +459,13 @@ def main():
         print('効果（--effect、または --style 名前:効果）：' + '／'.join(f'{k} {v[0]}' for k, v in EFFECTS.items()))
         return
     ap = argparse.ArgumentParser()
-    ap.add_argument('design'); ap.add_argument('out'); ap.add_argument('--text', required=True); ap.add_argument('--style', required=True, help='STYLES のキー（pirate など）か日本語の名前（海賊風など）。python3 textlayer.py --list で一覧')
+    ap.add_argument('--one-line', action='store_true', help='2段にしないで横一列で入れる'); ap.add_argument('design'); ap.add_argument('out'); ap.add_argument('--text', required=True); ap.add_argument('--style', required=True, help='STYLES のキー（pirate など）か日本語の名前（海賊風など）。python3 textlayer.py --list で一覧')
     ap.add_argument('--cx', type=float); ap.add_argument('--cy', type=float); ap.add_argument('--placement', default='')
     ap.add_argument('--width', type=float, default=1800); ap.add_argument('--rotate', type=float, default=0)
     ap.add_argument('--color1', default=''); ap.add_argument('--color2', default='')
     ap.add_argument('--effect', default='', help='足す効果：' + '／'.join(f'{k} {v[0]}' for k, v in EFFECTS.items()) + '（「shadow+glow」のように重ねられる）')
     a = ap.parse_args()
-    print(json.dumps(apply(a.design, a.out, a.text, a.style, a.cx, a.cy, a.width, a.rotate, a.placement, a.color1, a.color2, a.effect), ensure_ascii=False))
+    print(json.dumps(apply(a.design, a.out, a.text, a.style, a.cx, a.cy, a.width, a.rotate, a.placement, a.color1, a.color2, a.effect, a.one_line), ensure_ascii=False))
 
 
 if __name__ == '__main__':
