@@ -49,8 +49,13 @@ for i, st in enumerate(styles):
         try:
             import gpttext, shutil
             shutil.copy(out, out.replace('.jpg', '_font.jpg'))
-            g = gpttext.restyle(out.replace('.jpg', '_font.jpg'), out, text, r['text_box'], wd=os.path.join(a.dir, f'gpt{i + 1}'), base=os.path.join(a.dir, 'design.jpg'))
-            r['gpt'] = {k: g.get(k) for k in ('ok', 'why', 'read')}
+            dsn = os.path.join(a.dir, 'design.jpg'); wd = os.path.join(a.dir, f'gpt{i + 1}')
+            # 日本語は ChatGPT が字を崩すので、字の形は書体のまま質感だけ描かせる（lock）。英字は自由に描かせ、読み取りで違えば lock（2026-12-07 ダイヤモンド玲「文字が違う」）
+            g = {'ok': False} if has_jp(text) else gpttext.restyle(out.replace('.jpg', '_font.jpg'), out, text, r['text_box'], wd=wd, base=dsn)
+            if not g.get('ok') and (has_jp(text) or str(g.get('why', '')).startswith('文字が依頼と違う')):
+                gl = gpttext.glyph(dsn, os.path.join(wd, 'glyph.png'), text, st, width=w, rotate=rots[i], effect=eff)
+                g = gpttext.lock(dsn, gl, out, text, wd)
+            r['gpt'] = {k: g.get(k) for k in ('ok', 'why', 'read', 'mode')}
             if g.get('ok'): gtag = '・ChatGPT'
         except Exception as e:
             r['gpt'] = {'ok': False, 'why': 'ChatGPT が使えない：' + str(e)[:150]}

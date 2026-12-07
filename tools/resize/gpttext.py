@@ -160,6 +160,44 @@ def restyle(src, out, text, box, style='', wd=None, base=None):
     return info
 
 
+def glyph(base, out, text, style, **kw):
+    """textlayer と同じ場所・大きさで、文字の形だけ（白・縁なし・影なし）を描いたマスク（0〜255）を out に書く"""
+    import textlayer as T
+    st = dict(T.STYLES[style.partition(':')[0]]); st.update(fill='#ffffff', stroke='', strokew=0, shadow='none'); st.pop('tshadow', None)
+    T.STYLES['_glyph'] = st
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    blk = os.path.join(os.path.dirname(os.path.abspath(out)), '_black.jpg')
+    cv2.imwrite(blk, np.zeros((H, W, 3), np.uint8))
+    c0 = T._contrast; T._contrast = lambda *a, **k: None
+    try: T.apply(blk, out, text, '_glyph', **kw)
+    finally: T._contrast = c0
+    g = cv2.imread(out, 0); cv2.imwrite(out, g); return out
+
+
+def lock(base, glyph_png, out, text, wd):
+    """文字の形は書体のまま（一字も崩れない）、金属の質感だけ ChatGPT に描かせる（2026-12-07 ダイヤモンド玲「文字が違う」）。
+    ChatGPT の絵は書体の文字の形で切り抜いて使うので、字の形が変わることはない。文字の外は下地のまま。"""
+    import gptfix
+    os.makedirs(wd, exist_ok=True)
+    b = cv2.imread(base).astype(np.float32); g = cv2.imread(glyph_png, 0).astype(np.float32) / 255
+    A = g[:, :, None]
+    flat = b * (1 - A) + np.array([90, 190, 230], np.float32) * A
+    m = cv2.dilate((g > 0.3).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)))
+    ys, xs = np.where(m > 0); cx, cy = (xs.min() + xs.max()) // 2, (ys.min() + ys.max()) // 2
+    sz = int(max(xs.max() - xs.min(), ys.max() - ys.min()) * 1.5) + 200
+    bw, bh = (int(sz * 1.5), sz) if xs.max() - xs.min() > 1.3 * (ys.max() - ys.min()) else (sz, sz)
+    x0 = int(np.clip(cx - bw // 2, 0, W - bw)); y0 = int(np.clip(cy - bh // 2, 0, H - bh))
+    size = (1536, 1024) if bw > bh else (1024, 1024)
+    p = ('This is part of a luxury champagne bottle label. The transparent area contains flat gold lettering. Repaint ONLY the lettering as polished metallic 3D gold lettering '
+         'with beveled edges, highlights and depth. Keep exactly the same character shapes, outlines, stroke thickness and positions. Do not change anything else.')
+    o = gptfix.gpt_patch(flat, m, (x0, y0, min(W, x0 + bw), min(H, y0 + bh)), size, p, wd, 'lock', 2.0)
+    A2 = cv2.GaussianBlur(g, (0, 0), 0.8)[:, :, None]
+    sh = (cv2.GaussianBlur(np.roll(g, max(4, int((ys.max() - ys.min()) * 0.03)), axis=0), (0, 0), 7) * 0.75)[:, :, None]
+    res = b * (1 - sh); res = res * (1 - A2) + o * A2
+    cv2.imwrite(out, np.clip(res, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
+    return {'ok': True, 'mode': 'lock', 'why': ''}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('src'); ap.add_argument('out'); ap.add_argument('--text', required=True)
