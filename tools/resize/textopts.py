@@ -44,10 +44,20 @@ for i, st in enumerate(styles):
     for _ in range(8):  # 白い範囲からはみ出す・顔に重なるときは小さく
         if not (r['outside_safe'] or r['over_face']): break
         w *= 0.88; r = apply(os.path.join(a.dir, 'design.jpg'), out, text, st, width=w, rotate=rots[i], effect=eff)
+    gtag = ''
+    if os.environ.get('TEXT_GPT', '1') != '0':  # 書体の文字を ChatGPT で豪華に描き直す（2026-12-07 ユーザー指定）。文字・顔・正面のチェックに通らなければ書体のまま
+        try:
+            import gpttext, shutil
+            shutil.copy(out, out.replace('.jpg', '_font.jpg'))
+            g = gpttext.restyle(out.replace('.jpg', '_font.jpg'), out, text, r['text_box'], wd=os.path.join(a.dir, f'gpt{i + 1}'), base=os.path.join(a.dir, 'design.jpg'))
+            r['gpt'] = {k: g.get(k) for k in ('ok', 'why', 'read')}
+            if g.get('ok'): gtag = '・ChatGPT'
+        except Exception as e:
+            r['gpt'] = {'ok': False, 'why': 'ChatGPT が使えない：' + str(e)[:150]}
     pv = os.path.join(a.dir, f'text{i + 1}_preview.jpg')
     im = cv2.imread(out); cv2.imwrite(pv, cv2.resize(im, (900, 640), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 82])
     r.update(style=st, width=round(w)); res.append(r)
-    nm = NAMES.get(st, st) + (''.join('・' + EFFECTS[e][0] for e in eff.split('+') if e in EFFECTS) if eff else '')
+    nm = NAMES.get(st, st) + (''.join('・' + EFFECTS[e][0] for e in eff.split('+') if e in EFFECTS) if eff else '') + gtag
     op = {'style': nm, 'design': b64file(out, f'文字案{i + 1}_{nm}デザイン画像.jpg'), 'preview': b64file(pv, f'文字案{i + 1}_{nm}_小.jpg')}
     if a.spec is not None:  # 提出用フォーマットまで作る
         od = os.path.join(a.dir, f'opt{i + 1}')

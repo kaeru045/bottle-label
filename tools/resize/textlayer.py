@@ -423,6 +423,14 @@ def apply(design, out_path, text, style, cx=None, cy=None, width=1800, rotate=0,
         if (y2.max() - y2.min()) / 2 > (ys_.max() - ys_.min()): text, t = two, t2
     box = _box(design, placement)
     top = box[3] + 24 if box else None  # 顔（大事な範囲）の下端より下
+    try:  # 顔（あご）から離す：あごの下に顔の高さの45%以上あける（2026-12-07 ユーザー指定「顔に文字が近すぎる」）
+        import check as _ck
+        _fs = [f for f in (_ck.faces(im) or []) if (f[3] - f[1]) > 60]
+        if _fs:
+            _ch = max(f[3] + 0.45 * (f[3] - f[1]) for f in _fs)
+            top = int(max(top or 0, _ch))
+    except Exception:
+        pass
     for _ in range(4):  # 顔にかかる・下の帯にはみ出すときは小さくする
         x0, y0 = _place(t, design, placement, cx, cy, top)
         ys, xs = np.nonzero(t[:, :, 3] > 40)
