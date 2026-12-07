@@ -161,7 +161,7 @@ def run(tpl_p, photo_p, name, sub, wd, style=''):
     box = (int((FRONT_C - 400) * K), int((ty0 - 200) * K), int((FRONT_C + 400) * K), min(int((ty1 + 100) * K), H))
     lines = '"%s"' % name + (' and below it, smaller, "%s"' % sub if sub else '')
     prompt = ('This is part of a luxury champagne bottle label design. Edit ONLY the transparent area; keep every other pixel unchanged. '
-        + ('First, where the person\'s body is cut off at the bottom, continue their body and clothing naturally down to the bottom edge (same clothes, same lighting). ' if gap else '')
+        + ('First, at the bottom where the clothing ends, extend the same garment fabric (fully clothed, modest, same color, texture and lighting) straight down to the bottom edge. ' if gap else '')
         + 'Write the text %s over it, spelled exactly as given%s. '
         + 'Use the same lettering style, colors, effects and mood as the lettering in the second image (the template\'s original text), but with the new words. '
         + 'The two lines must not touch or overlap. The text must be centered horizontally, stay inside the middle 50%% of this image width, and fit completely inside the transparent area with margins (never cut off). '
