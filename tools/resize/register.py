@@ -24,6 +24,8 @@ ap.add_argument('--memo', default='Asanaのリサイズ依頼から自動作成�
 a = ap.parse_args()
 d = a.dir
 base = re.sub(r'[\\/:*?"<>|#]', '', a.file_base or f'{a.shop}_{a.name}_リサイズ')
+_on = re.match(r'\s*#?\s*(\d{4,6})\s*$', str(a.order or ''))  # Web注文（#04975 など）は番号だけを先頭に（# は付けない、2026-12-07 ユーザー指定）
+if _on and _on.group(1) not in base: base = _on.group(1) + '_' + base
 
 dj = os.path.join(d, 'design_back.jpg') if os.path.exists(os.path.join(d, 'design_back.jpg')) else os.path.join(d, 'design.jpg')  # 裏の文字入り（compose.py --back）があればそれを送る
 dp = os.path.join(d, 'design_preview.jpg')
