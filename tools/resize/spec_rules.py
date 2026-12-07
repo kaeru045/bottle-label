@@ -6,7 +6,7 @@
   → {"spec": {...}, "checks": [...], "why": ["リボン：🎀→水色", ...]}
 
 決まり
-- タグ：タスク名に♨️、または名前・仕様・説明に「タグ」。形はタグとして書かれた語だけ見る（ハートタグ・アクリルタグ：ハート→heart／ねこタグ→cat／くまタグ→bear／月タグ→moon／ボトルタグ・ボトル型・アクリルタグ：ボトル→tagbody／ほか→square）。形が複数なら why に⚠️。
+- タグ：タスク名に♨️、または名前・仕様・説明に「タグ」。形はタグとして書かれた語だけ見る（ハートタグ・アクリルタグ：ハート→heart／ねこタグ→cat／くまタグ→bear／月タグ→moon／ボトルタグ・ボトル型・アクリルタグ：ボトル→tagbody／ほか→square）。形が複数なら why に⚠️。 タスク名に♨️が無く「タグなし」「タグ無し」「タグ不要」「【タグの有無】無」があればタグを付けない。
 - ネックシール：白→sl_lx_white／黒→sl_lx_black／金→sl_lx_gold／銀→sl_lx_silver／ほか→sl_lx_auto（「ネックシール」の近くの色だけ見る）。
 - リボン：タスク名に🎀、または仕様・説明に「リボン」。色 赤→#b3171c／ピンク→#f4a3c0／黄→#f6d93a／白→#f1f1f1／黒→#222222／ほか・指定なし→orig（水色）。
 - デコ：仕様・説明に「デコ」（「デコ物」は除く）→ checks に decoChira（ボトル全体に散らす）。「ネックデコ」「ネックにデコ」→ decoNeck も。
@@ -90,7 +90,10 @@ def derive(name='', field='', notes='', spec=None, checks=None, hint=''):
     body = (field or '') + '\n' + (notes or '')
     allt = (name or '') + '\n' + body
     # タグ
-    if '♨' in (name or '') or 'タグ' in allt or 'たぐ' in allt or 'キーホルダー' in allt:
+    import re as _re
+    notag = '♨' not in (name or '') and _re.search(r'タグ(なし|無し|不要)|タグの有無\s*[】：:]?\s*(無|なし)', allt)
+    if notag: why.append('タグなし')
+    elif '♨' in (name or '') or 'タグ' in allt or 'たぐ' in allt or 'キーホルダー' in allt:
         kinds = tag_kinds(allt)
         if not kinds: kinds = ['square']
         pick = kinds[0]
