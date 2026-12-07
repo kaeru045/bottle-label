@@ -30,7 +30,7 @@ def read_text(img_path):
     body = {'model': os.environ.get('OPENAI_VISION_MODEL', 'gpt-5-mini'),
             'input': [{'role': 'user', 'content': [
                 {'type': 'input_text', 'text': 'Transcribe exactly the decorative lettering in this image, character by character, keeping case, '
-                 'Japanese characters and punctuation as drawn. If a character is malformed, broken, cut off or not a real character, write ? for it. '
+                 'Japanese characters and punctuation as drawn. A kanji whose parts sit side by side (e.g. a radical on the left) is ONE character: write it as that single kanji. If a character is malformed, broken, cut off or not a real character, write ? for it. '
                  'Reply with only the text, one line per line of lettering.'},
                 {'type': 'input_image', 'image_url': 'data:image/jpeg;base64,' + b}]}]}
     r = openai_api.call('/v1/responses', body)
@@ -91,15 +91,34 @@ def restyle(src, out, text, box, style='', wd=None, base=None):
               '. Repaint that same lettering as beautiful, high-end, metallic 3D lettering with depth, highlights and a soft glow that suits the design. '
               'Keep EXACTLY the same characters, spelling, letter case, line breaks, position and overall size (the same width as the existing lettering, never wider); every character, including the first and last letter of each line, must be correct, complete and fully inside the transparent area. '
               'Directly on the existing picture: no plaque, panel, box, banner or dark background behind the letters; the photo must stay visible around and between the letters. Do not add any other text, people, logos, icons or objects, and do not change anything outside the transparent area.'
-              + (' Style: %s.' % style if style else ''))
+              + (' Style: %s.' % style if style else '')
+              + (' Character check: ' + ', '.join('%s = U+%04X' % (c, ord(c)) for c in dict.fromkeys(text) if ord(c) > 0x2FFF)
+                 + '. Draw each of these exact characters with every stroke correct (copy the stroke structure of the existing lettering); do not simplify or substitute similar characters.' if any(ord(c) > 0x2FFF for c in text) else ''))
     openai_api.edit(prompt, po, [pi], mask=pm, size='1536x1024', quality='high')
     g = cv2.resize(cv2.imread(po), (bx1 - bx0, by1 - by0), interpolation=cv2.INTER_LANCZOS4).astype(np.float32)
     soft = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 4)[:, :, None]
     res = im.astype(np.float32).copy()
     res[by0:by1, bx0:bx1] = crop * (1 - soft) + g * soft
     res = np.clip(res, 0, 255).astype(np.uint8)
+    if base and letters is not None:
+        # 変わった所は元に戻す（2026-12-07 ユーザー指定「変わったところは修正しろ」）：ChatGPT の文字の画素だけを使い、ほかは文字なしの下地のまま
+        dd = (np.abs(res.astype(np.int16) - b0.astype(np.int16)).max(2) > 40).astype(np.uint8) * (mask > 0)
+        dd = cv2.morphologyEx(dd, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        dd = cv2.morphologyEx(dd, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(dd)
+        near = cv2.dilate(letters, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(bh * 0.25) | 1, int(bh * 0.25) | 1)))
+        keepm = np.zeros_like(dd)
+        for i in range(1, n):
+            comp = lab == i
+            if st[i, 4] > 80 and (near[comp] > 0).mean() > 0.5: keepm[comp] = 1
+        # 文字の内側の穴（暗いすき間）も文字として残す
+        cs, _ = cv2.findContours(keepm, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        fill = np.zeros_like(keepm); cv2.drawContours(fill, cs, -1, 1, -1)
+        lm = cv2.GaussianBlur(cv2.dilate(fill, np.ones((5, 5), np.uint8)).astype(np.float32), (0, 0), 2)[:, :, None]
+        res = np.clip(b0.astype(np.float32) * (1 - lm) + res.astype(np.float32) * lm, 0, 255).astype(np.uint8)
     cand = os.path.join(wd, 'gpttext_candidate.jpg'); cv2.imwrite(cand, res, [cv2.IMWRITE_JPEG_QUALITY, 95])
     info = {'mask': [mx0, my0, mx1, my1], 'prompt': prompt}
+    if base and letters is not None: info['restored_outside_letters'] = True
     # 3) 文字の確認（ChatGPT に読ませて一字ずつ比べる）
     rc = os.path.join(wd, 'gpttext_read.jpg'); cv2.imwrite(rc, res[my0:my1, mx0:mx1], [cv2.IMWRITE_JPEG_QUALITY, 92])
     try: got = read_text(rc)
