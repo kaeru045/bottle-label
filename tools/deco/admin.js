@@ -66,7 +66,7 @@ window.adminSync = async ({ max = 10, days = 30, dry = false } = {}) => {
             due: c.shippingDueDate || '', asana: asana ? 'https://app.asana.com/0/0/' + asana.asanaGid : '',
             decolino: location.origin + '/ai/' + o.id + '/generate', memo: '管理画面のAI生成から自動で登録（' + (cd.status || '') + '）',
             spec, checks: [], srcUrl: mat && mat.previewUrl, tplUrl: cd.aiTemplateId ? '/api/ai-generations/templates/' + cd.aiTemplateId + '/image' : '',
-            note: '管理画面のAI生成の新しい案', fileBase: (o.displayOrderNumber + '_' + name + '_' + tcode).replace(/[\\/:*?"<>|]/g, '') });
+            note: '管理画面のAI生成の新しい案', fileBase: (o.displayOrderNumber + '_' + name + '_' + tcode).replace(/[\\/:*?"<>|#]/g, '') });
         } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
         res.push(o.displayOrderNumber + ' ' + name + '（' + tcode + '）：' + (r.ok ? (r.unchanged ? '変更なし' : r.updated ? 'v' + r.version + ' に更新' : '登録') : '失敗 ' + (r.error || r.status)));
         have.add(asset); done++;
