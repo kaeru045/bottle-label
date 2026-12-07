@@ -119,7 +119,7 @@ window.backfillSrc = async ({ max = 50 } = {}) => {
   for (const it of src.items) {
     if (!it.decolino || it.src || n >= max) continue;
     const data = await srcPhoto(it.decolino); if (!data) { res.push(it.name + '：写真なし'); continue; }
-    const r = await siteApi({ action: 'setSrc', id: it.id, src: { name: (it.order + '_' + it.name + '_元写真.jpg').replace(/[\\/:*?"<>|#]/g, ''), data } });
+    const r = await siteApi({ action: 'setSrc', id: it.id, src: { name: (it.order + '_' + it.name + '_元写真.jpg').replace(/[\\/:*?"<>|]/g, ''), data } });
     res.push(it.name + '：' + (r.ok ? '付けました' : '失敗 ' + (r.error || r.status))); n++;
   }
   return res;
@@ -192,7 +192,7 @@ window.checkUpdates = async ({ dry = false, max = 1 } = {}) => {
     if (dry || done >= max) { res.push(tag + '：更新あり（未反映）'); continue; }
     const r = await registerToSite({ webappUrl: __W, key: __K, assetPath: '/api/assets/' + c.asset, asset: c.asset, order: it.order, name: it.name, decolino: it.decolino,
       shop: sp.shop, template: sp.template, spec: sp.spec, checks: sp.checks, logo: sp.logo || '', logoPos: sp.logoPos || null, ...backOf(sp, it.id), confirmed: c.asset, note: 'Decolinoで確定した修正版',
-      fileBase: (it.order + '_' + it.name + '_v' + (it.version + 1)).replace(/[\\/:*?"<>|#]/g, '') });
+      fileBase: (it.order + '_' + it.name + '_v' + (it.version + 1)).replace(/[\\/:*?"<>|]/g, '') });
     res.push(tag + '：' + (r.ok ? 'v' + r.version + ' に更新' : '失敗 ' + (r.error || r.status))); done++;
   }
   return res;
@@ -272,7 +272,7 @@ window.finishFixAdmin = async it => {
     shop: sp.shop, template: sp.template, spec: sp.spec, checks: sp.checks, logo: sp.logo || '', logoPos: sp.logoPos || null, ...backOf(sp, it.id), confirmed: asset, fixDone: true,
     srcUrl: mat && mat.previewUrl, tplUrl: cd.aiTemplateId ? '/api/ai-generations/templates/' + cd.aiTemplateId + '/image' : '',
     note: '修正指示「' + it.fix + '」で作り直し（管理画面で再生成・未提案）',
-    fileBase: (it.order + '_' + it.name + '_v' + (it.version + 1)).replace(/[\\/:*?"<>|#]/g, '') });
+    fileBase: (it.order + '_' + it.name + '_v' + (it.version + 1)).replace(/[\\/:*?"<>|]/g, '') });
   if (!r.ok) await siteApi({ action: 'fixState', id: it.id, state: 'エラー:' + (r.error || r.status) });
   return r.ok ? 'v' + r.version + ' に更新' : '失敗 ' + (r.error || r.status);
 };
@@ -313,7 +313,7 @@ window.finishFix = async id => {
   const r = await registerToSite({ webappUrl: __W, key: __K, assetPath: '/api/assets/' + asset, asset, order: it.order, name: it.name, decolino: it.decolino,
     shop: sp.shop, template: sp.template, spec: sp.spec, checks: sp.checks, logo: sp.logo || '', logoPos: sp.logoPos || null, ...backOf(sp, id), confirmed: (cf && cf.asset) || 'none', fixDone: true,
     note: '修正指示「' + it.fix + '」で作り直し（Decolinoは未確定）',
-    fileBase: (it.order + '_' + it.name + '_v' + (it.version + 1)).replace(/[\\/:*?"<>|#]/g, '') });
+    fileBase: (it.order + '_' + it.name + '_v' + (it.version + 1)).replace(/[\\/:*?"<>|]/g, '') });
   if (!r.ok) await siteApi({ action: 'fixState', id, state: 'エラー:' + (r.error || r.status) });
   return r.ok ? 'v' + r.version + ' に更新' : '失敗 ' + (r.error || r.status);
 };
@@ -465,7 +465,7 @@ window.importNew = async ({ days = 7, max = 3, dry = false } = {}) => {
       if (dry) { res.push('[dry] ' + shop + ' ' + name + '（' + (p.tpl || '制作ツール') + '・' + p.st + '）'); done++; continue; }
       const r = await registerToSite({ webappUrl: __W, key: __K, assetPath: '/api/assets/' + c.asset, asset: c.asset, order: shop, shop, name, template: p.tpl || '制作ツール', due: p.due, asana: '', decolino: url,
         spec: { seal: 'sl_lx_auto' }, checks: [], confirmed: cf ? c.asset : '', note: '制作ツールで作られた案件を自動で取り込み', memo: '制作ツールで手作業で作られた案件（' + p.st + '）を自動で取り込み',
-        fileBase: (shop + '_' + name + '_' + (p.tpl || '制作ツール')).replace(/[\\/:*?"<>|#]/g, '') });
+        fileBase: (shop + '_' + name + '_' + (p.tpl || '制作ツール')).replace(/[\\/:*?"<>|]/g, '') });
       res.push(shop + ' ' + name + '：' + (r.ok ? '登録' : '失敗 ' + (r.error || r.status))); assets.add(c.asset); done++;
     }
   }

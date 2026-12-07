@@ -54,7 +54,7 @@ def spec_of(c):
 
 
 def safe(s):
-    return re.sub(r'[\\/:*?"<>|#]', '', s)
+    return re.sub(r'[\\/:*?"<>|]', '', s)
 
 
 def main():

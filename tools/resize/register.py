@@ -23,7 +23,7 @@ ap.add_argument('--fix', default='', help='修正依頼で作り直したとき�
 ap.add_argument('--memo', default='Asanaのリサイズ依頼から自動作成（Adobe生成拡張で背景を広げ、元の画像は描き直していません）')
 a = ap.parse_args()
 d = a.dir
-base = re.sub(r'[\\/:*?"<>|#]', '', a.file_base or f'{a.shop}_{a.name}_リサイズ')
+base = re.sub(r'[\\/:*?"<>|]', '', a.file_base or f'{a.shop}_{a.name}_リサイズ')
 
 dj = os.path.join(d, 'design_back.jpg') if os.path.exists(os.path.join(d, 'design_back.jpg')) else os.path.join(d, 'design.jpg')  # 裏の文字入り（compose.py --back）があればそれを送る
 dp = os.path.join(d, 'design_preview.jpg')
