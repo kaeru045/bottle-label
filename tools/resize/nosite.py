@@ -74,7 +74,7 @@ def gpt_patch(img, mask, box, prompt, wd, tag, refs=(), diff=False):
     return out
 
 
-def run(tpl_p, photo_p, name, sub, wd, style=''):
+def run(tpl_p, photo_p, name, sub, wd, style='', font=''):
     os.makedirs(wd, exist_ok=True); info = {}
     tpl = cv2.resize(cv2.imread(tpl_p), (W, H), interpolation=cv2.INTER_LANCZOS4)
     # 1) テンプレのモデルと文字の場所
@@ -111,7 +111,8 @@ def run(tpl_p, photo_p, name, sub, wd, style=''):
         'so it looks like the empty template. Keep every other pixel exactly unchanged. No people, no text, no new objects.', wd, 'bg')
     cv2.imwrite(os.path.join(wd, 'bg.jpg'), np.clip(bg, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])
     # 3) お客様の切り抜き（顔はそのまま）
-    ph = cv2.imread(photo_p); pa = cutout(ph)
+    ph = cv2.imread(photo_p); ph = ph[:int(ph.shape[0] * 0.97)]          # スマホ画面の下のバーなどを落とす
+    pa = cutout(ph)
     ys, xs = np.where(pa > 0.4)
     px0, py0, px1, py1 = xs.min(), ys.min(), xs.max(), ys.max()
     pf = faces(ph); pf = max(pf, key=lambda f: f[2] * f[3]) if pf else None
@@ -168,7 +169,25 @@ def run(tpl_p, photo_p, name, sub, wd, style=''):
         + 'Keep the person, clothing and background as they are behind the letters. Do not change the face or hair. No other text, people, logos or watermarks.%s'
         ) % (lines, ' (Japanese characters exactly as written)' if any(ord(c) > 0x2E80 for c in name + sub) else '', (' Style: ' + style) if style else '')
     info['prompt'] = prompt
-    res = gpt_patch(comp, tmk, box, prompt, wd, 'text', refs=[ref_p] if ref_p else [], diff=True)
+    if font:   # 文字は書体で描く（綴りが崩れない・日本語も正確）。ChatGPT は体の描き足しだけ
+        res = comp
+        if gap:
+            gm = np.zeros((H, W), np.uint8); gm[pb - 8:, gx0:gx1] = 1
+            gb = (max(gx0 - 300, 0), max(pb - 500, 0), min(gx1 + 300, W), H)
+            res = gpt_patch(comp, gm, gb, 'This is part of a luxury champagne label design. Edit ONLY the transparent area at the bottom: extend the same garment fabric '
+                '(fully clothed, modest, same color, texture and lighting) straight down to the bottom edge, blending into the background at the sides. '
+                'Keep every other pixel unchanged. No text, no new objects.', wd, 'gap')
+        import textlayer
+        t2 = os.path.join(wd, 'pre_text.jpg'); t3 = os.path.join(wd, 'with_text.jpg')
+        cv2.imwrite(t2, cv2.resize(np.clip(res, 0, 255).astype(np.uint8), (2880, 2048), interpolation=cv2.INTER_LANCZOS4), [cv2.IMWRITE_JPEG_QUALITY, 96])
+        T = textlayer; T._split2 = lambda t: None                         # 名前は1行で大きく、下に小さく sub
+        cyn = min(int(ty0 * 2 + 150), 1580)                                # sub の下端が下の帯（917）にかからないように
+        T.apply(t2, t3, name, font, cx=1440, cy=cyn, width=760, one_line=True)
+        if sub: T.apply(t3, t3, sub, font, cx=1440, cy=cyn + 190, width=520, one_line=True)
+        res = cv2.resize(cv2.imread(t3), (W, H), interpolation=cv2.INTER_AREA).astype(np.float32)
+        info['font'] = font
+    else:
+        res = gpt_patch(comp, tmk, box, prompt, wd, 'text', refs=[ref_p] if ref_p else [], diff=True)
     # 6) 頭（文字より上の人物）は必ず元の画素に戻す
     keep = (al > 0.5).astype(np.uint8); keep[int((ty0 - 4) * K):] = 0
     keep = cv2.GaussianBlur(cv2.erode(keep, np.ones((3, 3), np.uint8)).astype(np.float32), (0, 0), 1.5)[:, :, None]
@@ -185,8 +204,9 @@ def main():
     ap.add_argument('--tpl', required=True); ap.add_argument('--photo', required=True)
     ap.add_argument('--name', required=True); ap.add_argument('--sub', default='Happy Birthday')
     ap.add_argument('--style', default=''); ap.add_argument('--out', required=True)
+    ap.add_argument('--font', default='', help='文字を書体で描く（textlayer の STYLES。jgold・jplatinum・vkeiblue など）。省略時は ChatGPT')
     a = ap.parse_args()
-    print(json.dumps(run(a.tpl, a.photo, a.name, a.sub, a.out, a.style), ensure_ascii=False, indent=1, default=str))
+    print(json.dumps(run(a.tpl, a.photo, a.name, a.sub, a.out, a.style, a.font), ensure_ascii=False, indent=1, default=str))
 
 
 if __name__ == '__main__':
