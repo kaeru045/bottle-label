@@ -60,6 +60,15 @@ def restyle(src, out, text, box, style='', wd=None, base=None):
                 letters = d
                 # 横は広めに（ChatGPT の文字は書体より少し幅が出るので、端の文字が切れないように）
                 mask = cv2.dilate(d, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(bw * 0.16 + bh * 0.18) | 1, int(bh * 0.22) | 1)))
+    # 人物（体・腕・手）は文字のすぐまわり以外は描き直させない（2026-12-07 ダイヤモンド玲で腕・ブレスレットが消された件）
+    if letters is not None:
+        try:
+            import gptfix
+            pm = gptfix.person_mask(b0)
+            keep = cv2.dilate(letters, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(bh * 0.06) | 1, int(bh * 0.06) | 1)))
+            mask = (mask * (1 - pm * (1 - keep))).astype(np.uint8)
+        except Exception as e:
+            print('person mask:', e, file=sys.stderr)
     fs = faces(im)
     for f in fs:  # 顔はマスクから外す（顔は描き直させない）
         fx0, fy0, fx1, fy1 = [int(v) for v in f[:4]]
@@ -97,6 +106,11 @@ def restyle(src, out, text, box, style='', wd=None, base=None):
     except Exception as e: got = ''; info['read_error'] = str(e)[:200]
     info['read'] = got
     ok_text = bool(_norm(got) == _norm(text) and '?' not in got)
+    if not ok_text and got:  # 読み間違い（余計な字を足すなど）があるので、もう一度だけ読ませる
+        try: got2 = read_text(rc)
+        except Exception: got2 = ''
+        info['read2'] = got2
+        if _norm(got2) == _norm(text) and '?' not in got2: ok_text = True; got = got2
     # 4) 顔・正面のチェック
     ok_face = True
     for f in fs:
