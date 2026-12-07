@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fronttext, openai_api  # noqa: E402
 
 HEAD_MIN, HEAD_TOP = 270, 290
+NOSHIFT = False  # --no-shift で頭の位置は直さない（文字だけ）
 AREA = None   # --area x0,y0,x1,y1（1440換算）で文字の場所を指定
 FRONT = (520, 910)
 TOP_BAND, BOTTOM_BAND = 254, 917
@@ -64,7 +65,7 @@ def run(src, out, text, sub, style, wd):
     info = {'head_top_1440': round(ht / k) if ht is not None else None}
     # 1) 頭が上の帯に近い → 全体を下げる（上にできた余白は ChatGPT で背景を描き足す）
     d = 0
-    if ht is not None and ht / k < HEAD_MIN:
+    if ht is not None and ht / k < HEAD_MIN and not NOSHIFT:
         d = int(round((HEAD_TOP - ht / k) * k))
     sh = np.zeros_like(img); sh[d:] = img[:H - d]
     pm2 = np.zeros_like(pm); pm2[d:] = pm[:H - d]
@@ -124,9 +125,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('design'); ap.add_argument('out')
     ap.add_argument('--text', required=True); ap.add_argument('--sub', default='')
-    ap.add_argument('--style', default=''); ap.add_argument('--dir'); ap.add_argument('--area', default='')
+    ap.add_argument('--style', default=''); ap.add_argument('--dir'); ap.add_argument('--area', default=''); ap.add_argument('--no-shift', action='store_true')
     a = ap.parse_args()
-    global AREA
+    global AREA, NOSHIFT
+    NOSHIFT = a.no_shift
     if a.area: AREA = [int(v) for v in a.area.split(',')]
     print(json.dumps(run(a.design, a.out, a.text, a.sub, a.style, a.dir or os.path.dirname(os.path.abspath(a.out))), ensure_ascii=False, indent=1))
 
