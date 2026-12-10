@@ -16,7 +16,7 @@
 --color1/--color2 … 色を上書き（背景から拾った色を使うとき）
 書体は fonts/（tools/resize/fonts、なければ npm の @fontsource から取得）を使う。
 """
-import argparse, asyncio, base64, json, os, re, subprocess, sys, glob
+import os, argparse, asyncio, base64, json, os, re, subprocess, sys, glob
 import cv2, numpy as np
 from playwright.async_api import async_playwright
 
@@ -439,7 +439,7 @@ def apply(design, out_path, text, style, cx=None, cy=None, width=1800, rotate=0,
         width *= max(0.6, min(0.92, room / max(1, ys.max() - ys.min())))
         t = draw(text, width)
     th, tw = t.shape[:2]
-    for _ in range(0 if isdeco else 2):  # 背景に埋もれないように：文字と下の背景の明るさが近ければ、縁に影（または光）を足して描き直す
+    for _ in range(0 if (isdeco or os.environ.get('TEXT_HALO') == 'none') else 2):  # TEXT_HALO=none で白もや・黒もやを足さない（2026-12-10 ユーザー指定「白もやなくして」）。背景に埋もれないように：文字と下の背景の明るさが近ければ、縁に影（または光）を足して描き直す
         x0, y0 = _place(t, design, placement, cx, cy, top)
         c = _contrast(im, t, x0, y0)
         if c is None or abs(c[0] - c[1]) >= 100: break
