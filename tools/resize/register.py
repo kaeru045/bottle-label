@@ -20,6 +20,7 @@ ap.add_argument('--decolino', default='', help='Decolino欄（元の案件のURL
 ap.add_argument('--asset', default='', help='元画像ID（おまかせのHP候補は hp-<候補id>）')
 ap.add_argument('--force', action='store_true', help='同じ元画像IDでも新しい版として登録（「変更なし」にしない）')
 ap.add_argument('--fix', default='', help='修正依頼で作り直したときの修正内容（修正指示を消して「修正済み」にする）')
+ap.add_argument('--made-by', default='', help='LINEに「🛠 作成：」として出す作成元（例「チャット（ナノバナナ）」）。省くと管理サイトが欄から判断（2026-12-10 ユーザー指定）')
 ap.add_argument('--memo', default='Asanaのリサイズ依頼から自動作成（Adobe生成拡張で背景を広げ、元の画像は描き直していません）')
 a = ap.parse_args()
 d = a.dir
@@ -38,7 +39,7 @@ if 'spec' in info: spec, checks = info['spec'], info.get('checks', checks)  # co
 sama = lambda b: b if b.endswith('様') else b + '様'
 rz = a.template == 'リサイズ'
 body = {'order': a.order, 'shop': a.shop, 'name': a.name, 'template': a.template, 'due': a.due, 'asana': a.asana, 'decolino': a.decolino, 'memo': a.memo,
-        'asset': a.asset, 'note': ('修正指示「' + a.fix + '」で' + ('リサイズを' if rz else '') + '作り直し') if a.fix else ('リサイズで作り直し' if rz else '作り直し'), 'fixDone': bool(a.fix), 'force': bool(a.force or a.fix), 'spec': {**(json.loads(a.base_spec) if a.base_spec else {'confirmed': '', 'logo': ''}), 'spec': spec, 'checks': checks, 'shop': a.shop, 'template': a.template, 'back': a.back, 'backOpt': json.loads(a.back_opt or '{}')},
+        'asset': a.asset, 'note': ('修正指示「' + a.fix + '」で' + ('リサイズを' if rz else '') + '作り直し') if a.fix else ('リサイズで作り直し' if rz else '作り直し'), 'fixDone': bool(a.fix), 'force': bool(a.force or a.fix), 'spec': {**(json.loads(a.base_spec) if a.base_spec else {'confirmed': '', 'logo': ''}), 'spec': spec, 'checks': checks, 'shop': a.shop, 'template': a.template, 'back': a.back, 'backOpt': json.loads(a.back_opt or '{}'), **({'madeBy': a.made_by} if a.made_by else {})},
         'design': b64file(dj, sama(base) + 'デザイン画像.jpg'),  # デザイン画像は名前の後に必ず「様」（2026-11-23 ユーザー指定）
         'submission': b64file(os.path.join(d, 'submission.jpg'), base + '提出用.jpg'),
         'designPreview': b64file(dp, sama(base) + 'デザイン_プレビュー.jpg'),

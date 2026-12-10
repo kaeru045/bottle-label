@@ -10,7 +10,7 @@
   python3 candidates.py src ID OUTPATH            … 候補の元画像をダウンロード
   python3 candidates.py state ID 状態 [エラー文]   … 状態を変える（作成中・エラー など）
 """
-import io, json, os, sys
+import re, io, json, os, sys
 import cv2, numpy as np, requests
 from common import api, verify
 
@@ -130,7 +130,12 @@ elif cmd == 'fixsrc':  # python3 candidates.py fixsrc 一覧のID OUTPATH … �
     try: st = json.loads(it.get('文字案') or '[]')[int(it.get('文字選択'))]['style']
     except Exception: pass
     tg = save_tag(it.get('仕様'), sys.argv[3])
-    print(json.dumps({'cand': it['ID'], 'src': sys.argv[3], 'tag_src': tg or '', '説明': it.get('説明', ''), '文字': it.get('文字', ''), '文字の飾り': st, '大きさ': it.get('大きさ', '') or '標準'}, ensure_ascii=False))
+    # 2026-12-10 ユーザー指定：修正の前に必ずAsanaを読み直す（写真が差し替わっていることがある）。どの添付から作ったかを返す
+    ids = str(it['ID']).split('-'); gid = ids[0] if ids and ids[0].isdigit() else ''
+    gid = gid or (re.search(r'(\d{10,})\D*$', str(it.get('Asana') or '')) or [None, ''])[1]
+    print(json.dumps({'cand': it['ID'], 'src': sys.argv[3], 'tag_src': tg or '', '説明': it.get('説明', ''), '文字': it.get('文字', ''), '文字の飾り': st, '大きさ': it.get('大きさ', '') or '標準',
+                      'asana_gid': gid, '元の添付gid': ids[1] if len(ids) > 1 and ids[1].isdigit() else '', '元の添付名': it.get('添付名', '') or it.get('元画像名', ''),
+                      '注意': '作り直す前にAsana（asana_gid）を get_task・get_attachments で読み直す。写真が差し替わっていたら fill で新しい写真に替えてから fixsrc をやり直す。文字・仕様・タグの指定が変わっていればそれも反映する'}, ensure_ascii=False))
 elif cmd == 'fixstate':  # python3 candidates.py fixstate 一覧のID 状態（生成中|… / エラー:理由）
     print(json.dumps(api({'action': 'fixState', 'id': sys.argv[2], 'state': sys.argv[3]}), ensure_ascii=False))
 elif cmd == 'chosen':  # python3 candidates.py chosen ID OUTPATH … 画面で選ばれた文字案のデザイン画像（2880×2048）
