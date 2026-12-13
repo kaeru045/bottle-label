@@ -32,6 +32,7 @@ why = []
 if a.task.strip():
     from spec_rules import derive
     _t = json.loads(a.task); spec, checks, why = derive(_t.get('name', ''), _t.get('field', ''), _t.get('notes', ''), spec, checks, _t.get('hint', ''))  # hint：添付のasset_id・名前（タグの形が複数の依頼用）
+if not a.tag_adj.strip() and spec.get('tagAdj'): a.tag_adj = json.dumps(spec['tagAdj'])  # 形の指定なしのタグは横向き（spec_rules）
 os.makedirs(a.out, exist_ok=True)
 if not a.back_logo and not a.no_back_logo and not a.back.strip():
     from shop_rules import back_logo as _bl
@@ -73,6 +74,7 @@ async def main():
         await pg.goto('file://' + os.path.abspath(a.html)); await pg.wait_for_timeout(2500)
         await pg.set_input_files('#fileDesign', a.design); await pg.wait_for_timeout(2500)
         for n, v in spec.items():
+            if n == 'tagAdj': continue
             loc = pg.locator(f'input[name="{n}"][value="{v}"]')
             if not await loc.count():
                 sys.exit(f'仕様なし {n}={v}')

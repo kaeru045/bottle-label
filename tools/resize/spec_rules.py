@@ -92,7 +92,9 @@ def derive(name='', field='', notes='', spec=None, checks=None, hint=''):
     # タグ
     if '♨' in (name or '') or 'タグ' in allt or 'たぐ' in allt or 'キーホルダー' in allt:
         kinds = tag_kinds(allt)
-        if not kinds: kinds = ['square']
+        if not kinds:
+            kinds = ['square']
+            if 'tagAdj' not in spec: spec['tagAdj'] = {'r': 270}; why.append('タグの形の指定なし→スクエア横向き')  # 2026-12-13 ユーザー指定「タグは指定していなければ横向きで」
         pick = kinds[0]
         if len(kinds) > 1:
             h = block_kinds(notes, hint)  # その案件（添付のasset_id・名前・#注文-枝番）が書かれた段落のタグの形
