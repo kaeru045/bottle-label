@@ -25,6 +25,8 @@ ap.add_argument('--no-fit', action='store_true', help='（互換用・既定で�
 ap.add_argument('--fit', action='store_true', help='文字だけを縮めて正面に収める（fitfront.py）。2026-11-22〜既定では使わない：文字の枠が崩れ・汚れが残るため。はみ出しはデザイン全体を縮めて背景を生成拡張で広げる（スキル orishan-front-fit）')
 ap.add_argument('--tag-img', default='', help='タグの中身に使う別データ（キーホルダーのデザインなど）。省略時はデザインと同じフォルダ・--out の tag_src.jpg があればそれ（2026-12-02）')
 ap.add_argument('--no-tag-img', action='store_true', help='tag_src.jpg を使わない')
+ap.add_argument('--seibun', default='', help='成分表のお酒のキー（seibun_rules.py の BRANDS：elipe・lushas・nonal_white など）。省略時は --task から自動（2026-12-15）')
+ap.add_argument('--no-seibun', action='store_true', help='成分表を入れない')
 ap.add_argument('--html', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'index.html'))
 a = ap.parse_args()
 spec, checks = json.loads(a.spec), json.loads(a.checks)
@@ -34,6 +36,20 @@ if a.task.strip():
     _t = json.loads(a.task); spec, checks, why = derive(_t.get('name', ''), _t.get('field', ''), _t.get('notes', ''), spec, checks, _t.get('hint', ''))  # hint：添付のasset_id・名前（タグの形が複数の依頼用）
 if not a.tag_adj.strip() and spec.get('tagAdj'): a.tag_adj = json.dumps(spec['tagAdj'])  # 形の指定なしのタグは横向き（spec_rules）
 os.makedirs(a.out, exist_ok=True)
+# 成分表（2026-12-15 ユーザー指定「成分表を希望の時は自動で入れられるようにして」）：裏（左右の端）の下の方に元の画像のまま貼る
+seibun = None
+if not a.no_seibun:
+    import seibun_rules as _sr
+    if a.seibun: seibun = {'key': a.seibun, 'file': os.path.join(_sr.HERE, 'seibun', a.seibun + '.jpg'), 'why': '成分表：' + _sr.NAMEJP.get(a.seibun, a.seibun)}
+    elif a.task.strip():
+        _t = json.loads(a.task); seibun = _sr.decide(_t.get('name', ''), _t.get('field', ''), _t.get('notes', ''), _t.get('hint', ''))
+    if seibun and seibun.get('why'): why.append(seibun['why'])
+    if seibun and seibun.get('key'):
+        import cv2
+        _img = cv2.imread(a.design); _lab = cv2.imread(seibun['file'])
+        _o, seibun['top'], seibun['bottom'] = _sr.place(_img, _lab)
+        a.design = os.path.join(a.out, '_design_seibun.png'); cv2.imwrite(a.design, _o)
+    else: seibun = None
 if not a.back_logo and not a.no_back_logo and not a.back.strip():
     from shop_rules import back_logo as _bl
     a.back_logo = _bl(a.shop, json.loads(a.task).get('name', '') if a.task.strip() else '')
@@ -97,11 +113,12 @@ async def main():
             back = await pg.evaluate("([t, o]) => window.__setBackText(t, o)", [a.back.strip(), json.loads(a.back_opt or '{}')]); await pg.wait_for_timeout(2500)
         if a.back_logo and not back:  # 店のロゴを裏に（裏の文字と同じ大きさの決まり：幅≦240px・高さ≦600px・中心585px、1440×1024換算）
             await pg.set_input_files('#fileLogo', a.back_logo); await pg.wait_for_timeout(1500)
-            back = await pg.evaluate("""() => { const img = window.__logoImg && window.__logoImg(); if (!img) return null;
-              const lw = Math.min(380, 600 * img.width / img.height), set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); };
+            back = await pg.evaluate("""top => { const img = window.__logoImg && window.__logoImg(); if (!img) return null;
+              const mh = top ? Math.max(120, top - 254 - 12) : 600, cy = top ? (254 + top - 12) / 2 : 585;
+              const lw = Math.min(380, mh * img.width / img.height), set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input')); };
               const u = document.getElementById('useLogo'); if (!u.checked) u.click();
-              set('size', (lw / 1440 * 100).toFixed(1)); set('pos', (585 / 1024 * 100).toFixed(1));
-              return { logo: true, size: +document.getElementById('size').value, w: img.width, h: img.height }; }""")
+              set('size', (lw / 1440 * 100).toFixed(1)); set('pos', (cy / 1024 * 100).toFixed(1));
+              return { logo: true, size: +document.getElementById('size').value, w: img.width, h: img.height }; }""", int(seibun["top"]) if seibun else 0)
             if not back: errs.append('裏のロゴを入れられませんでした')
             else: back['file'] = os.path.basename(a.back_logo)
             await pg.wait_for_timeout(2500)
@@ -121,10 +138,12 @@ async def main():
         bp = os.path.join(a.out, 'design_back.jpg')
         if os.path.exists(bp): os.remove(bp)
         if not back: res['design'] = None
+        if seibun and not res.get('design'):  # 成分表を入れたデザイン画像も design_back.jpg に（register.py はこれを送る）
+            import cv2 as _cv; _cv.imwrite(bp, _cv.imread(a.design), [_cv.IMWRITE_JPEG_QUALITY, 95])
         for k, fn in [('submission', 'submission.jpg'), ('subPrev', 'submission_preview.jpg'), ('tag', 'tag.png'), ('design', 'design_back.jpg')]:
             if res.get(k):
                 open(os.path.join(a.out, fn), 'wb').write(base64.b64decode(res[k]))
-        info = {'tagName': res.get('tagName'), 'back': back, 'fit': fit, 'errors': errs, 'spec': spec, 'checks': checks, 'specWhy': why}
+        info = {'tagName': res.get('tagName'), 'back': back, 'seibun': seibun, 'fit': fit, 'errors': errs, 'spec': spec, 'checks': checks, 'specWhy': why}
         json.dump(info, open(os.path.join(a.out, 'compose.json'), 'w'), ensure_ascii=False)
         print(json.dumps(info, ensure_ascii=False))
         await b.close()
@@ -152,6 +171,7 @@ if _ts and spec.get('tag') not in (None, '', 'none'):
     cv2.imwrite(os.path.join(tmp, 'design.jpg'), B, [cv2.IMWRITE_JPEG_QUALITY, 95])
     cmd = [sys.executable, os.path.abspath(__file__), os.path.join(tmp, 'design.jpg'), '--spec', json.dumps(spec), '--checks', json.dumps(checks), '--out', tmp, '--no-tag-img', '--no-back-logo', '--html', a.html]
     if a.tag_adj.strip(): cmd += ['--tag-adj', a.tag_adj]
+    cmd += ['--seibun', seibun['key']] if seibun else ['--no-seibun']
     r = subprocess.run(cmd, capture_output=True, text=True)
     ok = False
     try:
